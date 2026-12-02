@@ -17,12 +17,12 @@ const publishableKey = "local-fixture-key";
 
 function loadAppModule(app, path, deps, globals = {}) {
   const source = readFileSync(new URL(`apps/${app}/src/${path}.ts`, workspace), "utf8");
-  const module = { exports: {} };
+  const runtime = { exports: {} };
   vm.runInNewContext(ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, {
-    module,
-    exports: module.exports,
+    module: runtime,
+    exports: runtime.exports,
     require(name) {
       if (name === authModule) return authAvailability;
       assert.ok(name in deps, `unmocked dependency: ${name}`);
@@ -32,7 +32,7 @@ function loadAppModule(app, path, deps, globals = {}) {
     AbortSignal, AbortController, setTimeout, clearTimeout,
     ...globals,
   });
-  return module.exports;
+  return runtime.exports;
 }
 
 async function setupServices(t) {

@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { it } from 'node:test';
 import { z } from 'zod';
+import * as ownerAuthAvailability from '../../../shared/lib/owner-auth-availability.ts';
 const rules = await import('../../src/lib/booking-slot-recommendations.ts');
 const availability = await import('../../src/lib/availability.ts');
 const policy = await import('../../src/lib/ai-booking-policy.ts');
@@ -15,11 +16,15 @@ const { getStaffBookingLoads } = await import('../../src/lib/staff-booking-load.
 function moduleWithMocks(file, imports, fetch) {
   const source = readFileSync(new URL(file, import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const module = { exports: {} };
-  vm.runInNewContext(compiled, { module, exports: module.exports, fetch, AbortController, setTimeout, clearTimeout, URL,
-    require(name) { if (!(name in imports)) throw new Error(`Unexpected test dependency ${name}`); return imports[name]; },
+  const runtime = { exports: {} };
+  vm.runInNewContext(compiled, { module: runtime, exports: runtime.exports, fetch, AbortController, setTimeout, clearTimeout, URL,
+    require(name) {
+      if (name === '@petmanager/shared/lib/owner-auth-availability') return ownerAuthAvailability;
+      if (!(name in imports)) throw new Error(`Unexpected test dependency ${name}`);
+      return imports[name];
+    },
   });
-  return module.exports;
+  return runtime.exports;
 }
 const params = { date: addDate(currentDateInTimeZone(), 10), availableSlots: ['10:00','11:00','12:00','13:00','14:00','15:00'],
   baselineRecommendedSlots: ['14:00'], serviceName: '전체 미용', durationMinutes: 90, staffScoped: true,

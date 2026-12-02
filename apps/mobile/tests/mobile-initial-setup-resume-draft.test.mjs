@@ -8,9 +8,9 @@ const source = await readFile(new URL("../src/lib/initial-setup-resume-draft.ts"
 function harness() {
   const values = new Map();
   const sessionStorage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
-  const module = { exports: {} };
-  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { module, exports: module.exports, window: { sessionStorage }, Date });
-  return { ...module.exports, values, sessionStorage };
+  const runtime = { exports: {} };
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { module: runtime, exports: runtime.exports, window: { sessionStorage }, Date });
+  return { ...runtime.exports, values, sessionStorage };
 }
 const readiness = (hours = false, staff = false, pricing = false) => ({ shopId: "shop-a", steps: { hours, staff, pricing }, completed: hours && staff && pricing, nextStep: !hours ? "hours" : !staff ? "staff" : !pricing ? "pricing" : null });
 const member = { id: "staff-a", name: "", defaultDays: [], startTime: "", endTime: "", profileImageFallbackKey: null };

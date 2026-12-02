@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 import * as startupWriteFence from "../../shared/lib/owner-startup-write-fence.ts";
+import * as ownerAuthAvailability from "../../shared/lib/owner-auth-availability.ts";
 
 const source = readFileSync(new URL("../src/lib/api.ts", import.meta.url), "utf8");
 const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
@@ -14,6 +15,7 @@ function loadClient({ deferred = false, failFirst = false } = {}) {
   const runtimeModule = { exports: {} };
   const require = name => {
     if (name === "@petmanager/shared/lib/owner-startup-write-fence") return startupWriteFence;
+    if (name === "@petmanager/shared/lib/owner-auth-availability") return ownerAuthAvailability;
     if (name === "@/lib/env") return {
       buildMobileApiUrl: value => new URL(value, "https://www.petmanager.co.kr").toString(),
       buildAppSameOriginApiUrl: value => new URL(value, "https://app.petmanager.co.kr").toString(),

@@ -81,6 +81,7 @@ jobs:
       - run: npm run test:saas-readiness
 
       - run: npm run test:mobile
+      - run: node --experimental-strip-types --test apps/web/tests/server/owner-auth-outage.integration.test.mjs
 
       - run: npm run check:owner-tenant-guards
 

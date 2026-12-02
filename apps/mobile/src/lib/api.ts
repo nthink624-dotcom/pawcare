@@ -1,8 +1,9 @@
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { buildAppSameOriginApiUrl, buildMobileApiUrl, getMobileApiOrigin } from "@/lib/env";
-import { readOwnerAuthTokenCache, setCurrentOwnerAccessToken } from "@/lib/auth/owner-auth-handoff";
+import { readOwnerAuthRefreshTokenCache, readOwnerAuthTokenCache, setCurrentOwnerAccessToken, writeOwnerAuthTokenCache } from "@/lib/auth/owner-auth-handoff";
 import type { BootstrapPayload } from "@/types/domain";
 import { assertOwnerStartupWriteReady } from "@petmanager/shared/lib/owner-startup-write-fence";
+import { readOwnerAuthResult } from "@petmanager/shared/lib/owner-auth-availability";
 
 export type PublicBootstrapPayload = Pick<
   BootstrapPayload,
@@ -94,20 +95,26 @@ export async function getAccessTokenWithRecovery() {
     throw new Error("Supabase 연결을 확인할 수 없습니다.");
   }
 
-  const initialSession = await supabase.auth.getSession();
+  const initialSession = await readOwnerAuthResult(supabase.auth.getSession());
   if (initialSession.data.session?.access_token) {
+    writeOwnerAuthTokenCache(initialSession.data.session.access_token, initialSession.data.session.refresh_token);
     return initialSession.data.session.access_token;
   }
 
-  const refreshedSession = await supabase.auth.refreshSession();
+  const cachedRefreshToken = readOwnerAuthRefreshTokenCache();
+  const refreshedSession = await readOwnerAuthResult(cachedRefreshToken
+    ? supabase.auth.refreshSession({ refresh_token: cachedRefreshToken })
+    : supabase.auth.refreshSession());
   if (refreshedSession.data.session?.access_token) {
+    writeOwnerAuthTokenCache(refreshedSession.data.session.access_token, refreshedSession.data.session.refresh_token);
     return refreshedSession.data.session.access_token;
   }
 
-  const userResult = await supabase.auth.getUser();
+  const userResult = await readOwnerAuthResult(supabase.auth.getUser());
   if (userResult.data.user) {
-    const recoveredSession = await supabase.auth.getSession();
+    const recoveredSession = await readOwnerAuthResult(supabase.auth.getSession());
     if (recoveredSession.data.session?.access_token) {
+      writeOwnerAuthTokenCache(recoveredSession.data.session.access_token, recoveredSession.data.session.refresh_token);
       return recoveredSession.data.session.access_token;
     }
   }

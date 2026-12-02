@@ -4,7 +4,8 @@ const TARGETS = [
 ];
 
 const reportOnly = process.argv.includes("--report-only");
-const includeReadiness = process.argv.includes("--include-readiness");
+const requireSupabaseAuth = process.argv.includes("--require-supabase-auth");
+const includeReadiness = requireSupabaseAuth || process.argv.includes("--include-readiness");
 const expectedReleaseIndex = process.argv.indexOf("--expected-release");
 const expectedRelease = expectedReleaseIndex >= 0 ? process.argv[expectedReleaseIndex + 1] : "";
 
@@ -62,15 +63,17 @@ async function runProductionEndpointChecks({
   targets = TARGETS,
   expectedRelease = "",
   includeReadiness = false,
+  requireSupabaseAuth = false,
   fetchImpl = fetch,
 } = {}) {
+  const checkReadiness = includeReadiness || requireSupabaseAuth;
   const results = [];
   for (const target of targets) {
     const health = await fetchJson(`${target.baseUrl}/api/healthz`, fetchImpl);
     const healthStatus = contractStatus(health, 200, expectedRelease);
     const healthFailureReason = contractFailureReason(health, 200, expectedRelease);
     let readinessResult;
-    if (!includeReadiness) {
+    if (!checkReadiness) {
       readinessResult = { status: null, contract: "NOT_REQUESTED" };
     } else if (healthStatus !== "PASS") {
       // /api/readyz performs a read-only query against production Supabase.
@@ -78,10 +81,18 @@ async function runProductionEndpointChecks({
       readinessResult = { status: null, contract: "SKIPPED_HEALTH_GATE" };
     } else {
       const readiness = await fetchJson(`${target.baseUrl}/api/readyz`, fetchImpl);
+      const dependencyStatus = (name) => {
+        const status = readiness.json?.checks?.[name]?.status;
+        return status === "ok" || status === "failed" ? status : "unknown";
+      };
+      const checks = { database: dependencyStatus("supabase"), auth: dependencyStatus("supabaseAuth") };
+      const failureReason = contractFailureReason(readiness, 200, expectedRelease) ??
+        (requireSupabaseAuth && (checks.database !== "ok" || checks.auth !== "ok") ? "DEPENDENCY_CHECK_FAILED_OR_MISSING" : null);
       readinessResult = {
         status: readiness.status,
-        contract: contractStatus(readiness, 200, expectedRelease),
-        failureReason: contractFailureReason(readiness, 200, expectedRelease),
+        contract: failureReason === null ? "PASS" : "FAIL",
+        failureReason,
+        ...(requireSupabaseAuth ? { checks } : {}),
       };
     }
     results.push({
@@ -93,14 +104,14 @@ async function runProductionEndpointChecks({
 
   return {
     status: results.every((result) => result.health.contract === "PASS" &&
-      (!includeReadiness || result.readiness.contract === "PASS")) ? "PASS" : "FAIL",
-    includeReadiness,
+      (!checkReadiness || result.readiness.contract === "PASS")) ? "PASS" : "FAIL",
+    includeReadiness: checkReadiness,
     results,
   };
 }
 
 async function main() {
-  const result = await runProductionEndpointChecks({ expectedRelease, includeReadiness });
+  const result = await runProductionEndpointChecks({ expectedRelease, includeReadiness, requireSupabaseAuth });
   console.log(JSON.stringify({
     status: result.status,
     reportOnly,

@@ -1,0 +1,39 @@
+name: PetManager Supabase availability
+
+on:
+  schedule:
+    - cron: "2-59/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      verify_notification:
+        description: "Create one clearly marked alert test without touching Auth or the database"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # Activate only after both production aliases expose the new Auth check.
+    if: github.event_name == 'workflow_dispatch' || vars.PETMANAGER_SUPABASE_MONITOR_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify workflow failure notification
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_notification
+        run: |
+          echo "::error::PetManager Supabase alert test. This is a test, not an outage."
+          exit 1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Check Auth and database from PC and mobile
+        shell: bash
+        run: |
+          if node scripts/check-production-endpoints.cjs --require-supabase-auth; then
+            exit 0
+          fi
+          sleep 10
+          node scripts/check-production-endpoints.cjs --require-supabase-auth

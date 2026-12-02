@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { probeSupabaseAuth } from "@petmanager/shared/lib/supabase-auth-health";
 
 import { ServerEnvError, isUnsafeProdSupabaseServerEnv, serverEnv } from "@/lib/server-env";
 
@@ -31,4 +32,10 @@ export function getSupabaseAuthClient() {
   return createClient(serverEnv.supabaseUrl, serverEnv.supabasePublishableKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+}
+
+export async function checkSupabaseAuthReadiness() {
+  assertSafeSupabaseEnvironment();
+  if (!serverEnv.supabaseUrl || !serverEnv.supabasePublishableKey) return false;
+  return probeSupabaseAuth(serverEnv.supabaseUrl, serverEnv.supabasePublishableKey);
 }

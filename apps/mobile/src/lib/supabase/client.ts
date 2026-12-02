@@ -1,9 +1,10 @@
 import { createBrowserClient } from "@supabase/ssr";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { env, isUnsafeProdSupabaseBrowserEnv } from "@/lib/env";
 import { getSupabaseCookieOptions } from "@/lib/supabase/cookie-options";
 
-let browserClient: ReturnType<typeof createBrowserClient> | null = null;
+let browserClient: SupabaseClient | null = null;
 
 function assertSafeBrowserSupabaseEnv() {
   if (isUnsafeProdSupabaseBrowserEnv()) {

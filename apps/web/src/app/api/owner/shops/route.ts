@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { isTransientOwnerAuthError, OWNER_AUTH_UNAVAILABLE_MESSAGE } from "@petmanager/shared/lib/owner-auth-availability";
 
 import { MAX_CUSTOMER_PAGE_HERO_IMAGES, normalizeDiscountCoupons } from "@/lib/customer-page-settings";
 import {
@@ -148,6 +149,9 @@ export async function GET(request: NextRequest) {
     }
 
     const userResult = await authClient.auth.getUser(token);
+    if (isTransientOwnerAuthError(userResult.error)) {
+      throw new OwnerApiError(OWNER_AUTH_UNAVAILABLE_MESSAGE, 503);
+    }
     if (userResult.error || !userResult.data.user) {
       throw new OwnerApiError("로그인이 필요합니다.", 401);
     }

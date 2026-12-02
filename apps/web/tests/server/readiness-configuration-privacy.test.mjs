@@ -11,7 +11,7 @@ async function probe(env) {
   const deps = {
     "next/server": { NextResponse: { json: (body, options) => ({ body, status: options.status }) } },
     "@/server/observability": { getReleaseId: () => "fixture", getRequestId: () => "fixture", logOperationalEvent: () => {} },
-    "@/lib/supabase/server": { getSupabaseAdmin: () => supabase },
+    "@/lib/supabase/server": { getSupabaseAdmin: () => supabase, checkSupabaseAuthReadiness: async () => true },
   };
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
     { module: testModule, exports: testModule.exports, require: (name) => deps[name], process: { env }, AbortController, setTimeout, clearTimeout });

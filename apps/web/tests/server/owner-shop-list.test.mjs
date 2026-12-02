@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
+import * as ownerAuthAvailability from "../../../shared/lib/owner-auth-availability.ts";
 
 function load(file, modules) {
   const runtime = { exports: {} };
@@ -41,6 +42,7 @@ function harness(responses) {
   const auth = load("../../src/server/owner-api-auth.ts", {
     "@/lib/billing/owner-subscription": {}, "@/lib/server-env": {},
     "@/lib/supabase/server": { getSupabaseAdmin: () => admin }, "@/server/owner-billing": {},
+    "@petmanager/shared/lib/owner-auth-availability": ownerAuthAvailability,
   });
   const readers = load("../../src/server/owner-shop-list.ts", {
     "@/lib/supabase/server": { getSupabaseAdmin: () => admin }, "@/server/owner-api-auth": auth,

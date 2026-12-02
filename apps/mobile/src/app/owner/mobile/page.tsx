@@ -20,6 +20,7 @@ import {
   clearOwnerAuthHandoff,
   createLatestOwnerAccessGate,
   peekOwnerAuthHandoff,
+  readOwnerAuthRefreshTokenCache,
   readOwnerAuthTokenCache,
   setCurrentOwnerAccessToken,
   writeOwnerAuthSessionCache,
@@ -39,6 +40,7 @@ import { useOwnerStartupSession } from "@petmanager/shared/lib/owner-startup-ses
 import { OwnerStartupNotice } from "@petmanager/shared/components/owner-startup-notice";
 import { getOwnerStartupRevision } from "@petmanager/shared/lib/owner-startup-write-fence";
 import { prepareOwnerStartupRead } from "@petmanager/shared/lib/owner-startup-preload";
+import { OwnerAuthUnavailableError, readOwnerAuthResult } from "@petmanager/shared/lib/owner-auth-availability";
 
 const OwnerInitialSetupFlow = dynamic(() => import("@/components/owner/owner-initial-setup-flow"), {
   loading: () => <OwnerMobileLoadingScreen message="설정 화면을 준비하고 있습니다." />,
@@ -155,18 +157,6 @@ function shouldBlockOwnerAccessBySubscription(summary: OwnerSubscriptionSummary)
   return summary.status === "expired" || summary.status === "past_due";
 }
 
-function isOwnerAuthRecoveryError(message: string) {
-  return (
-    message === "로그인이 필요합니다." ||
-    message.includes("로그인 상태를 확인하지 못했습니다") ||
-    message.includes("새로고침 후 다시 시도") ||
-    message.toLowerCase().includes("invalid refresh token") ||
-    message.toLowerCase().includes("refresh token") ||
-    message.toLowerCase().includes("auth session") ||
-    message.toLowerCase().includes("jwt")
-  );
-}
-
 function getOwnerMobileLoadFailure(error: unknown): OwnerMobileLoadFailure {
   const message = error instanceof Error ? error.message : "";
   const normalizedMessage = message.toLowerCase();
@@ -203,7 +193,7 @@ function getOwnerMobileLoadFailure(error: unknown): OwnerMobileLoadFailure {
     };
   }
 
-  if (error instanceof ApiRequestError && error.status >= 500) {
+  if (error instanceof OwnerAuthUnavailableError || (error instanceof ApiRequestError && error.status >= 500)) {
     return {
       kind: "server",
       title: "서버 연결이 원활하지 않습니다",
@@ -421,7 +411,7 @@ export default function OwnerMobilePage() {
       };
     }
 
-    const initialSession = await supabase.auth.getSession();
+    const initialSession = await readOwnerAuthResult(supabase.auth.getSession());
     if (initialSession.data.session?.access_token) {
       writeOwnerAuthTokenCache(initialSession.data.session.access_token, initialSession.data.session.refresh_token);
       setCurrentOwnerAccessToken(initialSession.data.session.access_token);
@@ -431,7 +421,10 @@ export default function OwnerMobilePage() {
       };
     }
 
-    const refreshedSession = await supabase.auth.refreshSession();
+    const cachedRefreshToken = readOwnerAuthRefreshTokenCache();
+    const refreshedSession = await readOwnerAuthResult(cachedRefreshToken
+      ? supabase.auth.refreshSession({ refresh_token: cachedRefreshToken })
+      : supabase.auth.refreshSession());
     if (refreshedSession.data.session?.access_token) {
       writeOwnerAuthTokenCache(refreshedSession.data.session.access_token, refreshedSession.data.session.refresh_token);
       setCurrentOwnerAccessToken(refreshedSession.data.session.access_token);
@@ -441,9 +434,9 @@ export default function OwnerMobilePage() {
       };
     }
 
-    const userResult = await supabase.auth.getUser();
+    const userResult = await readOwnerAuthResult(supabase.auth.getUser());
     if (userResult.data.user) {
-      const recoveredSession = await supabase.auth.getSession();
+      const recoveredSession = await readOwnerAuthResult(supabase.auth.getSession());
       if (recoveredSession.data.session?.access_token) {
         writeOwnerAuthTokenCache(recoveredSession.data.session.access_token, recoveredSession.data.session.refresh_token);
         setCurrentOwnerAccessToken(recoveredSession.data.session.access_token);
@@ -609,7 +602,7 @@ export default function OwnerMobilePage() {
         if (!active) return;
         const nextMessage = error instanceof Error ? error.message : "모바일 오너 화면을 불러오지 못했습니다.";
 
-        if (isOwnerAuthRecoveryError(nextMessage)) {
+        if ((error instanceof ApiRequestError && error.status === 401) || nextMessage === "로그인이 필요합니다.") {
           rejectStartupSnapshot();
           if (shouldUseLocalMobilePreview()) {
             await loadOwnerMobileDemoFallback();

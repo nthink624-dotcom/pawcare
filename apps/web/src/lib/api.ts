@@ -8,7 +8,7 @@ import {
 } from "@/lib/auth/owner-auth-handoff";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { BootstrapPayload } from "@/types/domain";
-import type { Session } from "@supabase/supabase-js";
+import { OwnerAuthUnavailableError, readOwnerAuthResult } from "@petmanager/shared/lib/owner-auth-availability";
 import { assertOwnerStartupWriteReady } from "@petmanager/shared/lib/owner-startup-write-fence";
 
 export type PublicBootstrapPayload = Pick<
@@ -88,12 +88,6 @@ const AUTH_REQUEST_TIMEOUT_MS = 8000;
 
 let accessTokenRequest: Promise<string> | null = null;
 
-type SupabaseSessionResult = {
-  data: {
-    session: Session | null;
-  };
-};
-
 function withAuthRequestTimeout<T>(promise: Promise<T>): Promise<T> {
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
 
@@ -105,7 +99,7 @@ function withAuthRequestTimeout<T>(promise: Promise<T>): Promise<T> {
     }),
     new Promise<T>((_, reject) => {
       timeoutId = setTimeout(
-        () => reject(new Error("로그인 상태를 확인하지 못했습니다. 새로고침 후 다시 시도해 주세요.")),
+        () => reject(new OwnerAuthUnavailableError()),
         AUTH_REQUEST_TIMEOUT_MS,
       );
     }),
@@ -123,7 +117,7 @@ async function readAccessTokenWithRecovery() {
     throw new Error("Supabase 연결을 확인할 수 없습니다.");
   }
 
-  const initialSession = await withAuthRequestTimeout(supabase.auth.getSession() as Promise<SupabaseSessionResult>);
+  const initialSession = await withAuthRequestTimeout(readOwnerAuthResult(supabase.auth.getSession()));
   if (initialSession.data.session?.access_token) {
     writeOwnerAuthTokenCache(initialSession.data.session.access_token, initialSession.data.session.refresh_token);
     return initialSession.data.session.access_token;
@@ -132,7 +126,7 @@ async function readAccessTokenWithRecovery() {
   const cachedRefreshToken = readOwnerAuthRefreshTokenCache();
   if (cachedRefreshToken) {
     const refreshedFromCache = await withAuthRequestTimeout(
-      supabase.auth.refreshSession({ refresh_token: cachedRefreshToken }) as Promise<SupabaseSessionResult>,
+      readOwnerAuthResult(supabase.auth.refreshSession({ refresh_token: cachedRefreshToken })),
     );
     if (refreshedFromCache.data.session?.access_token) {
       writeOwnerAuthTokenCache(
@@ -144,7 +138,7 @@ async function readAccessTokenWithRecovery() {
   }
 
   const refreshedSession = await withAuthRequestTimeout(
-    supabase.auth.refreshSession() as Promise<SupabaseSessionResult>,
+    readOwnerAuthResult(supabase.auth.refreshSession()),
   );
   if (refreshedSession.data.session?.access_token) {
     writeOwnerAuthTokenCache(refreshedSession.data.session.access_token, refreshedSession.data.session.refresh_token);
@@ -159,24 +153,19 @@ async function refreshAccessTokenForRetry() {
   if (!supabase) throw new Error("Supabase 연결을 확인할 수 없습니다.");
 
   const cachedRefreshToken = readOwnerAuthRefreshTokenCache();
-  try {
-    const refreshedSession = await withAuthRequestTimeout(
-      (cachedRefreshToken
-        ? supabase.auth.refreshSession({ refresh_token: cachedRefreshToken })
-        : supabase.auth.refreshSession()) as Promise<SupabaseSessionResult>,
-    );
-    if (!refreshedSession.data.session?.access_token) {
-      throw new Error("로그인이 필요합니다.");
-    }
-    writeOwnerAuthTokenCache(
-      refreshedSession.data.session.access_token,
-      refreshedSession.data.session.refresh_token,
-    );
-    return refreshedSession.data.session.access_token;
-  } catch (error) {
-    clearOwnerAuthTokenCache();
-    throw error;
+  const refreshedSession = await withAuthRequestTimeout(readOwnerAuthResult(
+    cachedRefreshToken
+      ? supabase.auth.refreshSession({ refresh_token: cachedRefreshToken })
+      : supabase.auth.refreshSession(),
+  ));
+  const session = refreshedSession.data.session;
+  if (!session?.access_token) {
+    // A concurrent login or refresh may have saved a newer credential already.
+    if (readOwnerAuthRefreshTokenCache() === cachedRefreshToken) clearOwnerAuthTokenCache();
+    throw new Error("로그인이 필요합니다.");
   }
+  writeOwnerAuthTokenCache(session.access_token, session.refresh_token);
+  return session.access_token;
 }
 
 async function getAccessTokenWithRecovery() {

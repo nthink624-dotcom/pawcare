@@ -4,6 +4,7 @@ import { hasSupabaseServerEnv } from "@/lib/server-env";
 import { getSupabaseAdmin, getSupabaseAuthClient } from "@/lib/supabase/server";
 import type { BillingIdentity } from "@/server/owner-billing";
 import { OwnerBillingError } from "@/server/owner-billing";
+import { isTransientOwnerAuthError, OWNER_AUTH_UNAVAILABLE_MESSAGE } from "@petmanager/shared/lib/owner-auth-availability";
 
 type OwnerBillingSession = {
   identity: BillingIdentity;
@@ -33,6 +34,9 @@ export async function requireOwnerBillingSession(
   }
 
   const userResult = await authClient.auth.getUser(token);
+  if (isTransientOwnerAuthError(userResult.error)) {
+    throw new OwnerBillingError(OWNER_AUTH_UNAVAILABLE_MESSAGE, 503);
+  }
   if (userResult.error || !userResult.data.user) {
     throw new OwnerBillingError("로그인이 필요합니다.", 401);
   }

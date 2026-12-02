@@ -165,8 +165,7 @@ export function readOwnerAuthTokenCache() {
     }
 
     if (parsed.expiresAt <= Date.now() + 60_000) {
-      safeRemoveItem(window.localStorage, OWNER_AUTH_TOKEN_CACHE_STORAGE_KEY);
-      safeRemoveItem(window.sessionStorage, OWNER_AUTH_TOKEN_CACHE_STORAGE_KEY);
+      // Access has expired, but its refresh credential can still recover the session.
       return null;
     }
 

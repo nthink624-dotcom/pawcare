@@ -12,6 +12,7 @@ type ReadinessCheck = {
 export async function GET(request: Request) {
   const requestId = getRequestId(request);
   const checks: Record<string, ReadinessCheck> = {};
+  let authReady = Promise.resolve(false);
   // Vercel intentionally redacts sensitive values from CLI exports. Publish only
   // non-secret readiness booleans from the running deployment, never key values.
   const aiFlag = process.env.OPENAI_PRICE_GUIDE_ENABLED;
@@ -29,7 +30,8 @@ export async function GET(request: Request) {
     // Load the server client inside the guarded probe. A malformed optional
     // provider environment must produce a 503 readiness result, not a route
     // module-evaluation 500 that hides the actual dependency failure.
-    const { getSupabaseAdmin } = await import("@/lib/supabase/server");
+    const { getSupabaseAdmin, checkSupabaseAuthReadiness } = await import("@/lib/supabase/server");
+    authReady = checkSupabaseAuthReadiness().catch(() => false);
     const supabase = getSupabaseAdmin();
     if (!supabase) {
       checks.supabase = { status: "failed" };
@@ -57,6 +59,10 @@ export async function GET(request: Request) {
     logOperationalEvent("readiness.supabase_failed", { requestId, route: "/api/readyz", status: 503, operation: "health_check" });
   }
 
+  checks.supabaseAuth = { status: await authReady ? "ok" : "failed" };
+  if (checks.supabaseAuth.status === "failed") {
+    logOperationalEvent("readiness.supabase_auth_failed", { requestId, route: "/api/readyz", status: 503, operation: "health_check" });
+  }
   const ready = Object.values(checks).every((check) => check.status === "ok");
   return NextResponse.json(
     { status: ready ? "ok" : "not_ready", checks, configuration, requestId, release: getReleaseId() },

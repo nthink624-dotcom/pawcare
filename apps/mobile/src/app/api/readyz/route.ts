@@ -9,11 +9,13 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const requestId = getRequestId(request);
   let supabaseStatus: "ok" | "failed" = "failed";
+  let authReady = Promise.resolve(false);
 
   try {
     // Keep optional provider configuration failures inside the readiness
     // response instead of failing during route module evaluation.
-    const { getSupabaseAdmin } = await import("@/lib/supabase/server");
+    const { getSupabaseAdmin, checkSupabaseAuthReadiness } = await import("@/lib/supabase/server");
+    authReady = checkSupabaseAuthReadiness().catch(() => false);
     const supabase = getSupabaseAdmin();
     if (supabase) {
       const controller = new AbortController();
@@ -43,9 +45,13 @@ export async function GET(request: Request) {
     });
   }
 
-  const ready = supabaseStatus === "ok";
+  const authStatus = await authReady ? "ok" : "failed";
+  if (authStatus === "failed") {
+    logOperationalEvent("readiness.supabase_auth_failed", { requestId, route: "/api/readyz", status: 503, operation: "health_check" });
+  }
+  const ready = supabaseStatus === "ok" && authStatus === "ok";
   return NextResponse.json(
-    { status: ready ? "ok" : "not_ready", checks: { supabase: { status: supabaseStatus } }, requestId, release: getReleaseId() },
+    { status: ready ? "ok" : "not_ready", checks: { supabase: { status: supabaseStatus }, supabaseAuth: { status: authStatus } }, requestId, release: getReleaseId() },
     {
       status: ready ? 200 : 503,
       headers: { "Cache-Control": "no-store, max-age=0", "x-request-id": requestId },

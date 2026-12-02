@@ -32,6 +32,7 @@ import { projectOwnerStartupBootstrap } from "@petmanager/shared/lib/owner-start
 import { OwnerStartupNotice } from "@petmanager/shared/components/owner-startup-notice";
 import { getOwnerStartupRevision } from "@petmanager/shared/lib/owner-startup-write-fence";
 import { prepareOwnerStartupRead } from "@petmanager/shared/lib/owner-startup-preload";
+import { OwnerAuthUnavailableError, readOwnerAuthResult } from "@petmanager/shared/lib/owner-auth-availability";
 
 const preparedStartupRead = prepareOwnerStartupRead<BootstrapPayload>(() => ({
   principalId: readOwnerStartupPrincipalHint(),
@@ -43,12 +44,6 @@ type OwnedShopSummary = {
   name: string;
   address: string;
   heroImageUrl: string;
-};
-
-type SupabaseSessionResult = {
-  data: {
-    session: Session | null;
-  };
 };
 
 type OwnerAccessContext = {
@@ -113,18 +108,6 @@ function getOwnerLoadErrorMessage(error: unknown) {
   return "오너 화면을 불러오지 못했습니다.";
 }
 
-function isOwnerAuthRecoveryError(message: string) {
-  return (
-    message === "로그인이 필요합니다." ||
-    message.includes("로그인 상태를 확인하지 못했습니다") ||
-    message.includes("새로고침 후 다시 시도") ||
-    message.toLowerCase().includes("invalid refresh token") ||
-    message.toLowerCase().includes("refresh token") ||
-    message.toLowerCase().includes("auth session") ||
-    message.toLowerCase().includes("jwt")
-  );
-}
-
 function withOwnerSessionTimeout<T>(promise: Promise<T>): Promise<T> {
   let timeoutId: number | null = null;
 
@@ -136,7 +119,7 @@ function withOwnerSessionTimeout<T>(promise: Promise<T>): Promise<T> {
     }),
     new Promise<T>((_, reject) => {
       timeoutId = window.setTimeout(
-        () => reject(new Error("로그인 상태를 확인하지 못했습니다. 다시 로그인해 주세요.")),
+        () => reject(new OwnerAuthUnavailableError()),
         OWNER_SESSION_TIMEOUT_MS,
       );
     }),
@@ -188,7 +171,7 @@ export default function OwnerPage() {
     }
 
     const initialSession = await withOwnerSessionTimeout(
-      supabase.auth.getSession() as Promise<SupabaseSessionResult>,
+      readOwnerAuthResult(supabase.auth.getSession()),
     );
     if (initialSession.data.session?.access_token) {
       writeOwnerAuthTokenCache(initialSession.data.session.access_token, initialSession.data.session.refresh_token);
@@ -201,7 +184,7 @@ export default function OwnerPage() {
     const cachedRefreshToken = readOwnerAuthRefreshTokenCache();
     if (cachedRefreshToken) {
       const refreshedFromCache = await withOwnerSessionTimeout(
-        supabase.auth.refreshSession({ refresh_token: cachedRefreshToken }) as Promise<SupabaseSessionResult>,
+        readOwnerAuthResult(supabase.auth.refreshSession({ refresh_token: cachedRefreshToken })),
       );
       if (refreshedFromCache.data.session?.access_token) {
         writeOwnerAuthTokenCache(
@@ -216,7 +199,7 @@ export default function OwnerPage() {
     }
 
     const refreshedSession = await withOwnerSessionTimeout(
-      supabase.auth.refreshSession() as Promise<SupabaseSessionResult>,
+      readOwnerAuthResult(supabase.auth.refreshSession()),
     );
     if (refreshedSession.data.session?.access_token) {
       writeOwnerAuthTokenCache(refreshedSession.data.session.access_token, refreshedSession.data.session.refresh_token);
@@ -378,7 +361,7 @@ export default function OwnerPage() {
 
         const nextMessage = getOwnerLoadErrorMessage(error);
 
-        if (isOwnerAuthRecoveryError(nextMessage)) {
+        if ((error instanceof ApiResponseError && error.status === 401) || nextMessage === "로그인이 필요합니다.") {
           rejectStartupSnapshot();
           clearOwnerAuthTokenCache();
           router.replace("/login" as never);

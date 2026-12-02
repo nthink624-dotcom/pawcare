@@ -4,6 +4,7 @@ import { isOwnerSubscriptionBlocked } from "@/lib/billing/owner-subscription";
 import { hasSupabaseServerEnv } from "@/lib/server-env";
 import { getSupabaseAdmin, getSupabaseAuthClient } from "@/lib/supabase/server";
 import { getOwnerSubscriptionAccessStatus, OwnerBillingError, peekOwnerSubscriptionAccessStatus } from "@/server/owner-billing";
+import { isTransientOwnerAuthError, OWNER_AUTH_UNAVAILABLE_MESSAGE } from "@petmanager/shared/lib/owner-auth-availability";
 
 export class OwnerApiError extends Error {
   constructor(
@@ -312,6 +313,9 @@ export async function requireOwnerShop(
   let phaseStartedAt = performance.now();
   const userResult = await authClient.auth.getUser(token);
   onTiming?.("auth_user", performance.now() - phaseStartedAt);
+  if (isTransientOwnerAuthError(userResult.error)) {
+    throw new OwnerApiError(OWNER_AUTH_UNAVAILABLE_MESSAGE, 503);
+  }
   if (userResult.error || !userResult.data.user) {
     throw new OwnerApiError("로그인이 필요합니다.", 401);
   }

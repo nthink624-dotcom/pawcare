@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 
 import { getSupabaseAuthClient } from "@/lib/supabase/server";
+import { isTransientOwnerAuthError, OWNER_AUTH_UNAVAILABLE_MESSAGE } from "@petmanager/shared/lib/owner-auth-availability";
 
 export class OwnerApiError extends Error {
   constructor(
@@ -263,6 +264,9 @@ export async function requireCanonicalOwnerIdentity(
 
   const token = authorization.slice("Bearer ".length);
   const userResult = await authClient.auth.getUser(token);
+  if (isTransientOwnerAuthError(userResult.error)) {
+    throw new OwnerApiError(OWNER_AUTH_UNAVAILABLE_MESSAGE, 503);
+  }
   const user = userResult.data.user;
   if (userResult.error || !user) {
     throw new OwnerApiError("로그인이 필요합니다.", 401);

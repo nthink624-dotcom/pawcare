@@ -77,13 +77,6 @@ function useEmbedStatus(src: string) {
   };
 }
 
-function resolveMobileOwnerDemoUrl() {
-  const configuredOrigin = process.env.NEXT_PUBLIC_MOBILE_APP_URL?.trim().replace(/\/$/, "");
-  if (configuredOrigin) return `${configuredOrigin}/demo/owner-mobile`;
-  if (process.env.NODE_ENV === "development") return "http://127.0.0.1:3100/demo/owner-mobile";
-  return "https://petmanager-app.vercel.app/demo/owner-mobile";
-}
-
 const landingDemoShopId = getLandingDemoShopId();
 const BOOKING_PREVIEW_ROUTES = {
   first: `/book/${landingDemoShopId}?experience=first&step=1`,
@@ -150,7 +143,7 @@ export function OwnerMobilePreview({ className = "max-w-[190px]" }: { className?
   const viewportRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
-  const mobileOwnerSrc = resolveMobileOwnerDemoUrl();
+  const mobileOwnerSrc = "/demo/owner-mobile";
   const embed = useEmbedStatus(mobileOwnerSrc);
 
   useEffect(() => {
@@ -167,7 +160,7 @@ export function OwnerMobilePreview({ className = "max-w-[190px]" }: { className?
   }, []);
 
   useEffect(() => {
-    const expectedOrigin = new URL(mobileOwnerSrc).origin;
+    const expectedOrigin = new URL(mobileOwnerSrc, window.location.href).origin;
     const handleEmbedMessage = (event: MessageEvent<unknown>) => {
       if (event.origin !== expectedOrigin || event.source !== iframeRef.current?.contentWindow) return;
       if (!event.data || typeof event.data !== "object") return;

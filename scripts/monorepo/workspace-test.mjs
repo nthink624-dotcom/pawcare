@@ -23,7 +23,7 @@ test('웹과 모바일은 동일한 실제 계약 파일을 사용한다', () =>
 test('두 앱이 공통 소스를 묶음 및 배포 추적 범위에 포함한다', () => {
   for (const app of ['web', 'mobile']) {
     const config = read(`apps/${app}/next.config.ts`);
-    assert.match(config, /turbopack: \{ root: path.resolve\(__dirname, "\.\.\/\.\."\) \}/);
+    assert.match(config, /turbopack:\s*\{\s*root: path\.resolve\(__dirname, "\.\.\/\.\."\)/);
     assert.match(config, /outputFileTracingRoot: path.resolve\(__dirname, "\.\.\/\.\."\)/);
     assert.match(config, /transpilePackages: \["@petmanager\/shared"\]/);
   }

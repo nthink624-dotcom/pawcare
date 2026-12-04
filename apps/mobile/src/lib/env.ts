@@ -72,6 +72,10 @@ function canonicalizeProductionApiOrigin(origin: string) {
 }
 
 export function getMobileApiOrigin() {
+  if (process.env.NEXT_PUBLIC_PETMANAGER_UNIFIED_WEB === "1" && typeof window !== "undefined") {
+    return getAppSameOrigin();
+  }
+
   const runtimeStage = getSupabaseRuntimeStage();
   const configured = env.apiBaseUrl.trim();
   const rawCandidate =
@@ -168,7 +172,7 @@ export function buildMobileApiUrl(path: string) {
   return url.toString();
 }
 
-export function buildAppSameOriginApiUrl(path: string) {
+function getAppSameOrigin() {
   if (typeof window === "undefined") {
     throw new Error("앱 화면에서만 같은 출처 API를 호출할 수 있습니다.");
   }
@@ -178,7 +182,11 @@ export function buildAppSameOriginApiUrl(path: string) {
   if (window.location.protocol !== "https:" && !isLoopback) {
     throw new Error("앱 API는 HTTPS 또는 로컬 개발 주소에서만 호출할 수 있습니다.");
   }
+  return origin;
+}
 
+export function buildAppSameOriginApiUrl(path: string) {
+  const origin = getAppSameOrigin();
   const pathnameEnd = path.search(/[?#]/);
   const rawPathname = pathnameEnd === -1 ? path : path.slice(0, pathnameEnd);
   assertSafeMobileApiPathname(rawPathname, origin);

@@ -6,6 +6,7 @@
 @source "../lib";
 @source "../server";
 @source "../../../shared/components";
+@petmanager-local-mobile-source "../../../mobile/src";
 
 :root {
   --font-ui-ko: var(--font-pretendard, "Pretendard Variable"), "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Segoe UI", system-ui, sans-serif;

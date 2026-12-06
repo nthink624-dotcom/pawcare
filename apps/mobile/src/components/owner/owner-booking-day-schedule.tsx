@@ -21,17 +21,18 @@ const BOARD_BOTTOM_CLEARANCE = 72;
 const BOARD_HEIGHT = BOARD_TOP_PADDING + (END_HOUR - START_HOUR) * HOUR_HEIGHT + BOARD_BOTTOM_CLEARANCE;
 const CURRENT_TIME_LABEL_COLLISION_DISTANCE = 24;
 
-const STATUS_PRESENTATION: Record<Appointment["status"], { label: string; compactLabel: string; color: string; badgeBackground: string; badgeBorder: string }> = {
-  pending: { label: "승인 대기", compactLabel: "대기", color: "#8a5b11", badgeBackground: "#fffaf0", badgeBorder: "#ead9b8" },
-  confirmed: { label: "예약 확정", compactLabel: "확정", color: "#24784b", badgeBackground: "#f5fbf7", badgeBorder: "#cfe3d7" },
-  in_progress: { label: "진행 중", compactLabel: "진행", color: "#2563eb", badgeBackground: "#f5f8fe", badgeBorder: "#cdddf7" },
-  almost_done: { label: "픽업 준비", compactLabel: "픽업", color: "#6d50a0", badgeBackground: "#faf8fd", badgeBorder: "#ddd3f1" },
-  completed: { label: "미용 완료", compactLabel: "완료", color: "#64748b", badgeBackground: "#f8f9fa", badgeBorder: "#d9e0e7" },
-  cancelled: { label: "취소", compactLabel: "취소", color: "#a04455", badgeBackground: "#fff8fa", badgeBorder: "#ead6dc" },
-  rejected: { label: "거절", compactLabel: "거절", color: "#a04455", badgeBackground: "#fff8fa", badgeBorder: "#ead6dc" },
-  noshow: { label: "노쇼", compactLabel: "노쇼", color: "#a04455", badgeBackground: "#fff8fa", badgeBorder: "#ead6dc" },
+const STATUS_PRESENTATION: Record<Appointment["status"], { label: string; compactLabel: string; color: string; badgeBorder: string }> = {
+  pending: { label: "승인 대기", compactLabel: "대기", color: "#8a5b11", badgeBorder: "#ead9b8" },
+  confirmed: { label: "예약 확정", compactLabel: "확정", color: "#24784b", badgeBorder: "#cfe3d7" },
+  in_progress: { label: "진행 중", compactLabel: "진행", color: "#2563eb", badgeBorder: "#cdddf7" },
+  almost_done: { label: "픽업 준비", compactLabel: "픽업", color: "#6d50a0", badgeBorder: "#ddd3f1" },
+  completed: { label: "미용 완료", compactLabel: "완료", color: "#64748b", badgeBorder: "#d9e0e7" },
+  cancelled: { label: "취소", compactLabel: "취소", color: "#a04455", badgeBorder: "#ead6dc" },
+  rejected: { label: "거절", compactLabel: "거절", color: "#a04455", badgeBorder: "#ead6dc" },
+  noshow: { label: "노쇼", compactLabel: "노쇼", color: "#a04455", badgeBorder: "#ead6dc" },
 };
 
+const BOOKING_DETAILS_MINUTES = 60;
 const DETAILED_BOOKING_MINUTES = 90;
 const HIDDEN_TIMELINE_STATUSES = new Set<Appointment["status"]>(["cancelled", "noshow", "rejected"]);
 
@@ -176,6 +177,8 @@ function ScheduleLane({
         const identityTone = getAppointmentIdentityTone(appointment.service_id, serviceTones);
         const completed = appointment.status === "completed";
         const detailedCard = minutes >= DETAILED_BOOKING_MINUTES;
+        const showBookingDetails = minutes >= BOOKING_DETAILS_MINUTES;
+        const compactWithDetails = showBookingDetails && !detailedCard;
         const memo = appointment.memo?.trim() ?? "";
         const memoLabel = memo ? `고객 메모 ${memo}` : "고객 메모 없음";
         const width = 100 / collisionColumns;
@@ -198,9 +201,11 @@ function ScheduleLane({
           >
             <span
               data-testid="appointment-card-surface"
-              className="absolute inset-x-0 overflow-hidden rounded-[10px] border px-2.5 py-1.5 shadow-none"
+              className="absolute inset-x-0 flex flex-col overflow-hidden rounded-[10px] border px-2.5 py-1.5 shadow-none"
               style={{
                 top: edgeInsets.top, bottom: edgeInsets.bottom,
+                justifyContent: compactWithDetails ? "center" : undefined,
+                rowGap: compactWithDetails ? 2 : undefined,
                 borderColor: completed ? identityTone.mutedBackground : identityTone.border,
                 backgroundColor: completed ? identityTone.mutedBackground : identityTone.background,
               }}
@@ -211,8 +216,8 @@ function ScheduleLane({
                     <span className="truncate text-[#526174]">{appointment.appointment_time.slice(0, 5)}</span>
                     <span
                       data-testid="appointment-status-badge"
-                      className="shrink-0 rounded-full border px-1.5 leading-[18px]"
-                      style={{ color: status.color, backgroundColor: status.badgeBackground, borderColor: status.badgeBorder }}
+                      className="shrink-0 rounded-full border bg-white px-1.5 leading-[18px]"
+                      style={{ color: status.color, borderColor: status.badgeBorder }}
                     >
                       {status.label}
                     </span>
@@ -220,15 +225,9 @@ function ScheduleLane({
                   <span className="block truncate text-[14px] font-medium leading-5" style={{ color: completed ? "#526174" : identityTone.text }}>
                     {petNames[appointment.pet_id] ?? "반려동물"} · {guardianNames[appointment.guardian_id] ?? "보호자"}
                   </span>
-                  <span className="block truncate text-[13px] font-normal leading-5 text-[#526174]">
-                    {serviceNames[appointment.service_id] ?? "서비스"}
-                  </span>
-                  <span className="block truncate text-[12px] font-normal leading-[18px] text-[#526174]" title={memoLabel} aria-label={memoLabel} data-booking-customer-memo={memo ? "present" : "empty"}>
-                    <span className="font-medium text-[#475569]">고객 메모</span>{" "}{memo || "없음"}
-                  </span>
                 </span>
               ) : (
-                <span className="flex h-full min-w-0 items-center gap-1.5">
+                <span className={`flex min-w-0 items-center gap-1.5 ${showBookingDetails ? "" : "h-full"}`}>
                   <span className="min-w-0 flex-1 truncate text-[14px] font-medium leading-5" style={{ color: completed ? "#526174" : identityTone.text }}>
                     {petNames[appointment.pet_id] ?? "반려동물"}
                   </span>
@@ -237,10 +236,20 @@ function ScheduleLane({
                   </span>
                   <span
                     data-testid="appointment-status-badge"
-                    className="shrink-0 rounded-full border px-1.5 text-[11px] font-medium leading-[18px]"
-                    style={{ color: status.color, backgroundColor: status.badgeBackground, borderColor: status.badgeBorder }}
+                    className="shrink-0 rounded-full border bg-white px-1.5 text-[11px] font-medium leading-[18px]"
+                    style={{ color: status.color, borderColor: status.badgeBorder }}
                   >
                     {status.compactLabel}
+                  </span>
+                </span>
+              )}
+              {showBookingDetails && (
+                <span className={compactWithDetails ? "flex min-w-0 items-baseline gap-2" : "block min-w-0"}>
+                  <span className={`block truncate text-[14px] font-medium leading-[18px] text-[#26364c] ${compactWithDetails ? "max-w-[42%] shrink-0" : ""}`} data-booking-service>
+                    {serviceNames[appointment.service_id] ?? "서비스"}
+                  </span>
+                  <span className={`block truncate border-l border-[#64748b]/45 pl-1.5 text-[12px] leading-4 text-[#526174] ${compactWithDetails ? "min-w-0 flex-1" : ""}`} title={memoLabel} aria-label={memoLabel} data-booking-customer-memo={memo ? "present" : "empty"}>
+                    <span className="font-medium">고객 메모</span>{" "}{memo || "없음"}
                   </span>
                 </span>
               )}

@@ -69,7 +69,6 @@ test('previous mobile API paths mount their existing handlers inside the unified
     'admin/alimtalk/relay': ['getRelayConfig as GET', 'updateRelayConfig as PUT'],
     'admin/alimtalk/relay/templates': ['getRelayTemplates as GET'],
     'admin/alimtalk/test': ['sendAlimtalkTest as POST'],
-    'embed/mongshop/bookings': ['getMongshopBookings as GET'],
     'notifications/schedule': ['getNotificationSchedule as GET', 'runNotificationSchedule as POST'],
     'owner/call-events/android/choices': ['getAndroidCallChoiceOptions as OPTIONS', 'recordAndroidCallChoice as POST'],
   };
@@ -87,6 +86,32 @@ test('previous mobile API paths mount their existing handlers inside the unified
       assert.ok(adapter.includes(`${method} as ${name}`), `The original ${method} must be preserved for ${route}`);
     }
   }
+});
+
+test('embedded development bookings cannot be read from a hosted deployment', async () => {
+  const filename = path.join(root, 'apps/web/src/app/api/embed/mongshop/bookings/route.ts');
+  const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  let reads = 0;
+  const context = {
+    exports: {},
+    process: { env: { NODE_ENV: 'production' } },
+    Response,
+    require(moduleName) {
+      assert.equal(moduleName, '@/server/local-mobile-api');
+      return { getMongshopBookings: async () => { reads += 1; return new Response(); } };
+    },
+  };
+  vm.runInNewContext(code, context);
+  const read = hostname => context.exports.GET({ nextUrl: { hostname } });
+  assert.equal((await read('app.petmanager.co.kr')).status, 404);
+  assert.equal((await read('localhost')).status, 404);
+  context.process.env.NODE_ENV = 'development';
+  assert.equal((await read('example.com')).status, 404);
+  assert.equal(reads, 0);
+  assert.equal((await read('localhost')).status, 200);
+  assert.equal(reads, 1);
 });
 
 test('local mobile resolution covers both static and nested dynamic imports', () => {

@@ -48,6 +48,7 @@ export default function SocialLoginCallback({ code, providerError, providerError
       attempt.current ??= completeSocialLogin({ auth: supabase.auth, code, expectedUserId: isLink ? input.pending?.userId : undefined });
       void attempt.current.then(({ session, shopId }) => {
         if (!active) return;
+        if (shopId === null) throw new SocialLoginFailure("social-account");
         const requested = SOCIAL_LOGIN_PROVIDERS.find(item => item.id === provider);
         if (isLink && (!requested || !session.user.identities?.some(identity => identity.provider === requested.provider))) {
           fail("social-failed");

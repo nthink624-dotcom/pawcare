@@ -6,7 +6,7 @@ export default async function MobileAccountPage({ params, searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const screen = (await params).screen.join("/");
-  if (screen !== "login" && screen !== "login/find-email" && screen !== "login/reset" && screen !== "signup" && screen !== "m/intro") {
+  if (screen === "social-callback") {
     notFound();
   }
   return <MobileCompatibilityScreen screen={screen} searchParams={searchParams} />;

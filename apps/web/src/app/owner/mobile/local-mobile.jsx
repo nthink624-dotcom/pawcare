@@ -1,4 +1,5 @@
 import "./local-mobile.css";
+import { notFound } from "next/navigation";
 import NativeSafeAreaPlatform from "../../../../../mobile/src/components/platform/native-safe-area-platform";
 
 function MobileSurface({ children }) {
@@ -21,14 +22,25 @@ export async function LocalMobileOwnerDemo() {
 }
 
 export async function MobileCompatibilityScreen({ screen, searchParams }) {
-  const load = {
+  const screens = {
     "login": () => import("../../../../../mobile/src/app/login/page"),
     "login/find-email": () => import("../../../../../mobile/src/app/login/find-email/page"),
     "login/reset": () => import("../../../../../mobile/src/app/login/reset/page"),
     "signup": () => import("../../../../../mobile/src/app/signup/page"),
     "m/intro": () => import("../../../../../mobile/src/app/m/intro/page"),
     "social-callback": () => import("../../../../../mobile/src/app/auth/social/callback/[attempt]/page"),
-  }[screen];
-  const { default: Page } = await load();
+    "admin/alimtalk": () => import("../../../../../mobile/src/app/admin/alimtalk/page"),
+    "demo/book": () => import("../../../../../mobile/src/app/demo/book/page"),
+    "demo/book/info": () => import("../../../../../mobile/src/app/demo/book/info/page"),
+    "demo/book/manage": () => import("../../../../../mobile/src/app/demo/book/manage/page"),
+    "demo/book/start": () => import("../../../../../mobile/src/app/demo/book/start/page"),
+    "demo/owner": () => import("../../../../../mobile/src/app/demo/owner/page"),
+    "demo/staff-mobile": () => import("../../../../../mobile/src/app/demo/staff-mobile/page"),
+    "owner/demo": () => import("../../../../../mobile/src/app/owner/demo/page"),
+    "owner/mobile/mongshop": () => import("../../../../../mobile/src/app/owner/mobile/mongshop/page"),
+    "owner/web-preview": () => import("../../../../../mobile/src/app/owner/web-preview/page"),
+  };
+  if (!Object.hasOwn(screens, screen)) notFound();
+  const { default: Page } = await screens[screen]();
   return <MobileSurface><Page searchParams={searchParams} /></MobileSurface>;
 }

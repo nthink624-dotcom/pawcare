@@ -4,7 +4,7 @@ declare module "@petmanager/local-mobile" {
   export function LocalMobileOwner(): Promise<ReactElement>;
   export function LocalMobileOwnerDemo(): Promise<ReactElement>;
   export function MobileCompatibilityScreen(props: {
-    screen: "login" | "login/find-email" | "login/reset" | "signup" | "m/intro" | "social-callback";
+    screen: string;
     searchParams?: Promise<Record<string, string | string[] | undefined>>;
   }): Promise<ReactElement>;
 }

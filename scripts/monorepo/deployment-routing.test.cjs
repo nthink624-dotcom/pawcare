@@ -29,9 +29,9 @@ test('development serves the local mobile entry without a redirect', async () =>
 test('production routes the mobile hostname through the same frontend', async () => {
   const config = loadConfig('production', 'production');
   const redirects = await config.redirects();
-  const root = redirects.find(rule => rule.source === '/');
+  const rootRedirect = redirects.find(rule => rule.source === '/');
   const owner = redirects.find(rule => rule.source === '/owner');
-  assert.equal(root.destination, '/login?next=/owner/mobile');
+  assert.equal(rootRedirect.destination, '/login?next=/owner/mobile');
   assert.equal(owner.destination, '/owner/mobile');
   assert.equal(owner.has[0].value, 'app\\.petmanager\\.co\\.kr');
   assert.equal(redirects.some(rule => rule.source === '/owner/mobile'), false);
@@ -42,13 +42,51 @@ test('production routes the mobile hostname through the same frontend', async ()
   const login = rewrites.beforeFiles.find(rule => rule.source === '/login');
   assert.equal(login.destination, '/mobile-web/login');
   assert.equal(login.has[0].value, owner.has[0].value);
-  assert.ok(rewrites.fallback.some(rule => rule.source === '/api/backend/:path*'));
+  const previousMobilePages = [
+    '/admin/alimtalk', '/demo/book', '/demo/book/info', '/demo/book/manage', '/demo/book/start', '/demo/owner',
+    '/demo/staff-mobile', '/owner/demo', '/owner/mobile/mongshop', '/owner/web-preview',
+  ];
+  const implementation = fs.readFileSync(path.join(root, 'apps/web/src/app/owner/mobile/local-mobile.jsx'), 'utf8');
+  for (const route of previousMobilePages) {
+    const rewrite = rewrites.beforeFiles.find(rule => rule.source === route);
+    assert.equal(rewrite?.destination, '/mobile-web' + route);
+    assert.equal(rewrite.has[0].value, owner.has[0].value);
+    assert.ok(implementation.includes(`"${route.slice(1)}": () => import(`), `Missing local implementation for ${route}`);
+  }
+  assert.equal(rewrites.fallback.length, 0);
+  assert.equal(redirects.some(rule => rule.destination.startsWith('https://')), false);
 });
 
 test('the preview does not forward requests to the legacy production deployment', async () => {
   const config = loadConfig('production', 'preview');
   assert.equal((await config.rewrites()).fallback.length, 0);
   assert.equal((await config.redirects()).some(rule => rule.destination.startsWith('https://')), false);
+});
+
+test('previous mobile API paths mount their existing handlers inside the unified server', () => {
+  const endpoints = {
+    'admin/alimtalk/relay/diagnostics': ['getRelayDiagnostics as GET'],
+    'admin/alimtalk/relay': ['getRelayConfig as GET', 'updateRelayConfig as PUT'],
+    'admin/alimtalk/relay/templates': ['getRelayTemplates as GET'],
+    'admin/alimtalk/test': ['sendAlimtalkTest as POST'],
+    'embed/mongshop/bookings': ['getMongshopBookings as GET'],
+    'notifications/schedule': ['getNotificationSchedule as GET', 'runNotificationSchedule as POST'],
+    'owner/call-events/android/choices': ['getAndroidCallChoiceOptions as OPTIONS', 'recordAndroidCallChoice as POST'],
+  };
+  const adapters = fs.readFileSync(path.join(root, 'apps/web/src/server/local-mobile-api.js'), 'utf8');
+  assert.match(adapters, /import "server-only"/);
+  for (const [route, handlers] of Object.entries(endpoints)) {
+    const source = fs.readFileSync(path.join(root, 'apps/web/src/app/api', route, 'route.ts'), 'utf8');
+    const nextModule = `../../../mobile/src/app/api/${route}/route`;
+    assert.ok(source.includes('from "@/server/local-mobile-api"'));
+    const adapter = adapters.split('\n').find(line => line.includes(`from "${nextModule}"`));
+    assert.ok(adapter, `The original API implementation must be reused for ${route}`);
+    for (const handler of handlers) {
+      assert.ok(source.includes(handler), `The unified route is missing ${handler}`);
+      const [name, method] = handler.split(' as ');
+      assert.ok(adapter.includes(`${method} as ${name}`), `The original ${method} must be preserved for ${route}`);
+    }
+  }
 });
 
 test('local mobile resolution covers both static and nested dynamic imports', () => {

@@ -3,24 +3,21 @@
 import path from "node:path";
 
 const localPreviewDistDir = process.env.PETMANAGER_LOCAL_PREVIEW_DIST_DIR;
-const development = process.env.NODE_ENV === "development";
 const mobileImportLoader = path.join(__dirname, "scripts/resolve-mobile-imports.cjs");
 const mobileSource = path.resolve(__dirname, "../mobile/src");
 const mobileEntryAlias = "@petmanager/local-mobile";
 const mobileEntry = "./src/app/owner/mobile/local-mobile.jsx";
 const mobileHost = [{ type: "host" as const, value: "app\\.petmanager\\.co\\.kr" }];
-const mobileAccountRoutes = ["/login", "/login/find-email", "/login/reset", "/signup", "/m/intro"];
-const legacyMobileApis = [
-  "/api/admin/alimtalk/:path*",
-  "/api/backend/:path*",
-  "/api/embed/mongshop/bookings",
-  "/api/notifications/schedule",
-  "/api/owner/call-events/android/choices",
-];
-const legacyMobilePages = [
+const mobileWebRoutes = [
+  "/login",
+  "/login/find-email",
+  "/login/reset",
+  "/signup",
+  "/m/intro",
   "/admin/alimtalk",
   "/demo/book",
   "/demo/book/info",
+  "/demo/book/manage",
   "/demo/book/start",
   "/demo/owner",
   "/demo/staff-mobile",
@@ -81,33 +78,17 @@ const nextConfig: NextConfig = {
     return [
       { source: "/", has: mobileHost, destination: "/login?next=/owner/mobile", permanent: false },
       { source: "/owner", has: mobileHost, destination: "/owner/mobile", permanent: false },
-      ...(process.env.VERCEL_ENV === "production" && !development
-        ? legacyMobilePages.map(source => ({
-          source,
-          has: mobileHost,
-          destination: `https://petmanager-app.vercel.app${source}`,
-          permanent: false,
-        }))
-        : []),
     ];
   },
   async rewrites() {
     return {
-      beforeFiles: mobileAccountRoutes.map(source => ({
+      beforeFiles: mobileWebRoutes.map(source => ({
         source,
         has: mobileHost,
         destination: `/mobile-web${source}`,
       })),
       afterFiles: [],
-      // Existing clients can still reach mobile-only services during the
-      // transfer. Preview and local requests must stay on the isolated build.
-      fallback: process.env.VERCEL_ENV === "production" && !development
-        ? legacyMobileApis.map(source => ({
-          source,
-          has: mobileHost,
-          destination: `https://petmanager-app.vercel.app${source}`,
-        }))
-        : [],
+      fallback: [],
     };
   },
 };

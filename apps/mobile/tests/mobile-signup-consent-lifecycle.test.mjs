@@ -221,8 +221,8 @@ function instrumentConsentLifecycle(source) {
     `  const [__consentMountId] = useState(() => \`mount-\${++__consentMountSequence}\`);\n  useEffect(() => {\n    __traceConsent("mount", Boolean(readSignupAgreementReceipt()), __consentMountId);\n    return () => __traceConsent("unmount", Boolean(readSignupAgreementReceipt()), __consentMountId);\n  }, [__consentMountId]);\n  const router = useRouter();`,
   );
   instrumented = instrumented.replace(
-    "    const agreementReceiptStored = writeSignupAgreementReceipt(agreements);",
-    `    const agreementReceiptStored = writeSignupAgreementReceipt(agreements);\n    __traceConsent("continue-write", agreementReceiptStored, __consentMountId);`,
+    "    const agreementReceiptStored = googleAccount || writeSignupAgreementReceipt(agreements);",
+    `    const agreementReceiptStored = googleAccount || writeSignupAgreementReceipt(agreements);\n    __traceConsent("continue-write", agreementReceiptStored, __consentMountId);`,
   );
   instrumented = instrumented.replace(
     "    setMessage(null);\n    setStartTarget(null);\n    setStep(priceGuideFixtureEnabled ? \"price-guide\" : \"identity\");",
@@ -484,7 +484,7 @@ test("initial and manual entry check the receipt before opening consent", () => 
     signupForm.indexOf("const continueStart"),
   );
 
-  assert.equal(signupForm.match(/setStartTarget\("email"\)/g)?.length, 2);
+  assert.match(signupForm, /if \(googleAccount\) \{\s*setStep\("identity"\);\s*setStartTarget\("email"\);/);
   assert.match(initialEffect, /readSignupAgreementReceipt\(\)[\s\S]*setStartTarget\("email"\)/);
   assert.match(openStart, /readSignupAgreementReceipt\(\)[\s\S]*setStartTarget\("email"\)/);
   assert.match(signupForm, /onContinue=\{continueStart\}/);

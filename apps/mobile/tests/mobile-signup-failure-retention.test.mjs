@@ -110,7 +110,7 @@ test("volatile remount draft retains the profile, inputs, consent, modal, and er
 });
 
 test("component initializers and initialStart effect restore instead of resetting a remount", () => {
-  assert.match(source, /const \[restoredDraft, setRestoredDraft\] = useState\(\(\) => readVolatileSignupDraft\(initialStart\)\)/);
+  assert.match(source, /const \[restoredDraft, setRestoredDraft\] = useState\(\(\) => googleAccount \? null : readVolatileSignupDraft\(initialStart\)\)/);
   assert.match(source, /restoredDraft\?\.step \?\?/);
   assert.ok(source.includes("...createInitialSignupFields(), ...restoredDraft?.fields"));
   const initialStartEffect = source.slice(

@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
-import { completeSocialLogin, SocialLoginFailure, type SocialLoginError } from "@petmanager/shared/lib/owner-social-login";
+import { completeSocialLogin, getGoogleSignupPath, SocialLoginFailure, type SocialLoginError } from "@petmanager/shared/lib/owner-social-login";
 
-import { clearOwnerAuthTokenCache, writeOwnerAuthHandoff, writeOwnerAuthSessionCache } from "@/lib/auth/owner-auth-handoff";
+import { clearOwnerAuthHandoff, clearOwnerAuthTokenCache, writeOwnerAuthHandoff, writeOwnerAuthSessionCache } from "@/lib/auth/owner-auth-handoff";
 import { env } from "@/lib/env";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -30,12 +30,15 @@ export async function openMobileSocialLogin(value: string) {
   else window.location.assign(destination.href);
 }
 
-export async function finishMobileSocialLogin(code: string) {
+export async function finishMobileSocialLogin(code: string, nextPath: string) {
   const supabase = getSupabaseBrowserClient();
   if (!supabase) throw new SocialLoginFailure("social-failed");
-  const { session } = await completeSocialLogin({ auth: supabase.auth, code });
-  const handoff = { accessToken: session.access_token, refreshToken: session.refresh_token };
+  const { session, shopId } = await completeSocialLogin({ auth: supabase.auth, code, allowGoogleSignup: true });
+  clearOwnerAuthHandoff();
   clearOwnerAuthTokenCache();
+  if (shopId === null) return getGoogleSignupPath(nextPath);
+  const handoff = { accessToken: session.access_token, refreshToken: session.refresh_token };
   writeOwnerAuthHandoff(handoff);
   writeOwnerAuthSessionCache(handoff);
+  return nextPath;
 }

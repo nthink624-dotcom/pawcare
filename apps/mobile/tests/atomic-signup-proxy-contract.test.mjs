@@ -80,6 +80,22 @@ test("does not allow request-provided contract header to override the fixed valu
   assert.equal(received.headers["x-petmanager-signup-contract-version"], ATOMIC_OWNER_SIGNUP_CONTRACT_VERSION);
 });
 
+test("forwards a Google signup bearer only to the approved signup origin", async () => {
+  const requests = [];
+  const fetchImpl = async (url, init) => {
+    requests.push({ url, authorization: init.headers.Authorization, redirect: init.redirect });
+    return Response.json({ success: true });
+  };
+  const authorization = "Bearer fixture-google-access";
+  await forwardAtomicSignupRequest(localProxy({ authorization, fetchImpl }));
+  await forwardAtomicSignupRequest(localProxy({ authorization: `${authorization}, second`, fetchImpl }));
+  await forwardAtomicSignupRequest(localProxy({ authorization, mainOrigin: "https://fixture.invalid", fetchImpl }));
+  assert.deepEqual(requests, [
+    { url: "http://127.0.0.1:3000/api/auth/signup", authorization, redirect: "manual" },
+    { url: "http://127.0.0.1:3000/api/auth/signup", authorization: undefined, redirect: "manual" },
+  ]);
+});
+
 test("preserves approved 409 and 400 main contract responses", async () => {
   for (const [status, code] of [[409, "SIGNUP_PAYLOAD_MISMATCH"], [409, "SIGNUP_COMPENSATION_PENDING"], [409, "CONTRACT_VERSION_MISMATCH"], [400, "IDENTITY_VERIFICATION_FAILED"]]) {
     const result = await forwardAtomicSignupRequest(localProxy({

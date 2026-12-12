@@ -105,6 +105,7 @@ export async function forwardAtomicSignupRequest(input: {
   nodeEnv: string | undefined;
   allowLocalFixture: boolean;
   payload: string;
+  authorization?: string | null;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
 }): Promise<AtomicSignupProxyResult> {
@@ -127,6 +128,8 @@ export async function forwardAtomicSignupRequest(input: {
         "content-type": "application/json",
         accept: "application/json",
         "x-petmanager-signup-contract-version": ATOMIC_OWNER_SIGNUP_CONTRACT_VERSION,
+        ...(/^Bearer [^\s,]+$/.test(input.authorization ?? "") && input.authorization
+          ? { Authorization: input.authorization } : {}),
       },
       body: input.payload,
       cache: "no-store",

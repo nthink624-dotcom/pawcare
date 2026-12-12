@@ -24,6 +24,7 @@ export async function POST(request: NextRequest) {
     nodeEnv: process.env.NODE_ENV,
     allowLocalFixture: process.env.ATOMIC_OWNER_SIGNUP_LOCAL_FIXTURE_ENABLED === "true",
     payload: requestBody.payload,
+    authorization: request.headers.get("authorization"),
     signal: request.signal,
   });
 

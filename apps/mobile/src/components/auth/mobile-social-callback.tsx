@@ -24,8 +24,9 @@ export default function MobileSocialCallback() {
         if (!result) return returnToLogin("social-failed");
         nextPath = result.nextPath;
         if (result.error) return returnToLogin(result.error);
-        await finishMobileSocialLogin(result.code);
-        router.replace(nextPath as never);
+        const destination = await finishMobileSocialLogin(result.code, nextPath);
+        if (destination === nextPath) router.replace(nextPath as never);
+        else window.location.replace(destination);
       } catch (error) {
         returnToLogin(error instanceof SocialLoginFailure ? error.reason : "social-failed");
       }

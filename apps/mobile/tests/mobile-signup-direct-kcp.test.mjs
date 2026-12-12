@@ -22,6 +22,7 @@ function harness(options = {}) {
   const fields = { name: "fixture", birthDate: "19900101", phoneNumber: "01000000000", email: "fixture@example.invalid", password: "Fixture!123", passwordConfirm: "Fixture!123", shopName: "fixture shop", shopPhone: "01000000000", shopAddress: "fixture address", ...options.fields };
   const signupFlowRef = { current: null }, providerAttemptRef = { current: null }, identityRevisionRef = { current: 0 }, verificationTokenRevisionRef = { current: options.cached ? 0 : null }, completingSessionTokenRef = { current: null };
   const args = {
+    googleAccount: undefined,
     fields, signupFlowRef, providerAttemptRef, identityRevisionRef, verificationTokenRevisionRef, completingSessionTokenRef,
     loading: false, checkingEmail: false, requiredAgreed: options.agreed !== false, checkedEmail: null,
     verificationToken: options.cached ?? null, verificationPurpose: "signup", signupRequestId: "fixture-request",
@@ -109,14 +110,14 @@ test("fixture: completed signup with session failure navigates to login without 
 test("fixture: auth boundary ignores only the completing session; other identity resets", () => {
   const ref = { current: "fixture-access" }; let resets = 0;
   const js = ts.transpileModule(declaration("onAuthBoundary") + "; return onAuthBoundary;", { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  const boundary = new Function("completingSessionTokenRef", "resetSignup", js)(ref, () => resets++);
+  const boundary = new Function("completingSessionTokenRef", "resetSignup", "googleAccount", js)(ref, () => resets++, undefined);
   boundary("SIGNED_IN", { access_token: "fixture-access" }); assert.equal(resets, 0);
   boundary("SIGNED_IN", { access_token: "other" }); boundary("SIGNED_OUT"); assert.equal(resets, 2);
 });
 test("fixture: own SIGNED_IN during setSession completes routing", async () => {
   const h = harness({ onSession: args => {
     const js = ts.transpileModule(declaration("onAuthBoundary") + "; return onAuthBoundary;", { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-    new Function("completingSessionTokenRef", "resetSignup", js)(args.completingSessionTokenRef, args.resetSignup)("SIGNED_IN", { access_token: "fixture-access" });
+    new Function("completingSessionTokenRef", "resetSignup", "googleAccount", js)(args.completingSessionTokenRef, args.resetSignup, undefined)("SIGNED_IN", { access_token: "fixture-access" });
   } }); await h.run(); assert.deepEqual(h.routes, ["/owner"]);
 });
 
@@ -213,7 +214,7 @@ test("successful signup holds completion view and matching session through navig
 test("completion ignores delayed same-account events but resets for signout or another account", () => {
   const ref = { current: "fixture-access" }; let resets = 0;
   const js = ts.transpileModule(declaration("onAuthBoundary") + "; return onAuthBoundary;", { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  const boundary = new Function("completingSessionTokenRef", "resetSignup", js)(ref, () => resets++);
+  const boundary = new Function("completingSessionTokenRef", "resetSignup", "googleAccount", js)(ref, () => resets++, undefined);
   boundary("SIGNED_IN", { access_token: "fixture-access" });
   boundary("INITIAL_SESSION", { access_token: "fixture-access" });
   assert.equal(resets, 0);

@@ -101,8 +101,9 @@ export default function LoginForm({
     setReturning(true);
     setMessage(null);
     try {
-      await finishMobileSocialLogin(result.code);
-      router.replace(result.nextPath as never);
+      const destination = await finishMobileSocialLogin(result.code, result.nextPath);
+      if (destination === result.nextPath) router.replace(destination as never);
+      else window.location.replace(destination);
     } catch (error) {
       setMessage(socialLoginMessages[error instanceof SocialLoginFailure ? error.reason : "social-failed"]);
     } finally {

@@ -1,8 +1,34 @@
 type SocialLoginSession = {
   access_token: string;
   refresh_token: string;
-  user: { id: string; identities?: ReadonlyArray<{ provider: string }> };
+  user: SocialSignupUser & { id: string };
 };
+
+type SocialSignupUser = {
+  email?: string;
+  email_confirmed_at?: string;
+  app_metadata?: { provider?: unknown };
+  identities?: ReadonlyArray<{ provider: string }>;
+};
+
+export const GOOGLE_SIGNUP_REQUIRED = "GOOGLE_SIGNUP_REQUIRED";
+
+export function getGoogleSignupEmail(user: SocialSignupUser | null | undefined) {
+  const email = user?.email?.trim().toLowerCase();
+  if (!email || !user?.email_confirmed_at || user.app_metadata?.provider !== "google"
+    || user.identities?.length !== 1 || user.identities[0].provider !== "google") return null;
+  return email;
+}
+
+export function getGoogleSignupPath(nextPath: string) {
+  return `/signup?${new URLSearchParams({ google: "1", next: nextPath })}`;
+}
+
+export type GoogleSignupAccount = { id: string; email: string };
+
+export function matchesGoogleSignupAccount(user: SocialLoginSession["user"] | null | undefined, account: GoogleSignupAccount) {
+  return user?.id === account.id && getGoogleSignupEmail(user) === account.email;
+}
 
 type SocialLoginAuth = {
   exchangeCodeForSession(code: string): Promise<{
@@ -62,34 +88,42 @@ export class SocialLoginFailure extends Error {
   constructor(public reason: SocialLoginError) { super(reason); }
 }
 
+export async function readSocialLoginShopId(session: SocialLoginSession, allowGoogleSignup: boolean, fetchShops: typeof fetch = fetch) {
+  const { status, ok, shops } = await withSocialReadTimeout(async (signal) => {
+    const response = await fetchShops("/api/owner/shops", {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      cache: "no-store",
+      signal,
+    });
+    return { status: response.status, ok: response.ok, shops: await response.json() as unknown };
+  });
+  if (!ok) {
+    const noShop = status === 403 && typeof shops === "object" && shops !== null
+      && "message" in shops && shops.message === "접근할 수 있는 매장이 없습니다.";
+    if (noShop && allowGoogleSignup && getGoogleSignupEmail(session.user)
+      && "code" in shops && shops.code === GOOGLE_SIGNUP_REQUIRED) return null;
+    throw new SocialLoginFailure(noShop ? "social-account" : "social-failed");
+  }
+  if (!Array.isArray(shops) || shops.some((shop) => !shop || typeof shop.id !== "string" || !shop.id || shop.id === "demo-shop")) throw new SocialLoginFailure("social-failed");
+  if (!shops.length) throw new SocialLoginFailure("social-account");
+  return shops[0].id as string;
+}
+
 // Shop access comes from the existing server boundary, never from provider
 // email, client metadata, or a client-supplied owner/shop identifier.
-export async function completeSocialLogin({ auth, code, fetchShops = fetch, expectedUserId }: {
+export async function completeSocialLogin({ auth, code, fetchShops = fetch, expectedUserId, allowGoogleSignup = false }: {
   auth: SocialLoginAuth;
   code: string;
   fetchShops?: typeof fetch;
   expectedUserId?: string;
+  allowGoogleSignup?: boolean;
 }) {
   try {
     const { data: { session }, error } = await auth.exchangeCodeForSession(code);
     if (error || !session?.access_token || !session.refresh_token) throw new SocialLoginFailure("social-failed");
     if (expectedUserId && session.user?.id !== expectedUserId) throw new SocialLoginFailure("social-failed");
-    const { status, ok, shops } = await withSocialReadTimeout(async (signal) => {
-      const response = await fetchShops("/api/owner/shops", {
-        headers: { Authorization: `Bearer ${session.access_token}` },
-        cache: "no-store",
-        signal,
-      });
-      return { status: response.status, ok: response.ok, shops: await response.json() as unknown };
-    });
-    if (!ok) {
-      const noShop = status === 403 && typeof shops === "object" && shops !== null
-        && "message" in shops && shops.message === "접근할 수 있는 매장이 없습니다.";
-      throw new SocialLoginFailure(noShop ? "social-account" : "social-failed");
-    }
-    if (!Array.isArray(shops) || shops.some((shop) => !shop || typeof shop.id !== "string" || !shop.id || shop.id === "demo-shop")) throw new SocialLoginFailure("social-failed");
-    if (!shops.length) throw new SocialLoginFailure("social-account");
-    return { session, shopId: shops[0].id as string };
+    const shopId = await readSocialLoginShopId(session, allowGoogleSignup && !expectedUserId, fetchShops);
+    return { session, shopId };
   } catch (error) {
     // An OAuth identity does not imply completed owner signup or shop access.
     await auth.signOut({ scope: "local" }).catch(() => undefined);

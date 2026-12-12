@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { IconCheck as Check, IconEye as Eye, IconEyeOff as EyeOff } from "@tabler/icons-react";
+import { matchesGoogleSignupAccount, readSocialLoginShopId, type GoogleSignupAccount } from "@petmanager/shared/lib/owner-social-login";
+import type { Session } from "@supabase/supabase-js";
 
 import MobileAiPriceGuideFixture, { type PriceGuideDraftRow } from "@/components/auth/mobile-ai-price-guide-fixture";
 import KakaoPostcodeSheet from "@/components/ui/kakao-postcode-sheet";
@@ -265,14 +267,14 @@ type VolatileSignupDraft = {
 const VOLATILE_SIGNUP_DRAFT_TTL_MS = 20 * 60 * 1000;
 let volatileSignupDraft: VolatileSignupDraft | null = null;
 let draftExpiryTimer: ReturnType<typeof setTimeout> | null = null;
-const draftBoundaryListeners = new Set<(event?: string, session?: unknown) => void>();
+const draftBoundaryListeners = new Set<(event: string, session: Session | null) => void>();
 const observedAuthClients = new WeakSet<object>();
 
 // Keep one observer for the browser client's lifetime, including signup unmounts.
 function observeSignupAuthBoundary(client: ReturnType<typeof getSupabaseBrowserClient>) {
   if (!client || observedAuthClients.has(client)) return;
   observedAuthClients.add(client);
-  client.auth.onAuthStateChange((event: string, session: unknown) => {
+  client.auth.onAuthStateChange((event, session) => {
     if (event === "SIGNED_IN" || event === "SIGNED_OUT" ||
       (event === "INITIAL_SESSION" && session)) {
       clearVolatileSignupDraft();
@@ -375,6 +377,7 @@ function AuthInput({
   type = "text",
   autoComplete,
   rightSlot,
+  readOnly,
   className,
 }: {
   value: string;
@@ -384,6 +387,7 @@ function AuthInput({
   type?: string;
   autoComplete?: string;
   rightSlot?: React.ReactNode;
+  readOnly?: boolean;
   className?: string;
 }) {
   return (
@@ -395,6 +399,7 @@ function AuthInput({
         placeholder={placeholder}
         inputMode={inputMode}
         autoComplete={autoComplete}
+        readOnly={readOnly}
         className={cn(
           "auth-type-control h-[48px] min-h-[48px] w-full scroll-mb-[calc(env(safe-area-inset-bottom)+96px)] rounded-[10px] border border-[#dbe2ea] bg-white px-[14px] !font-normal text-[#111827] outline-none transition-[border-color,box-shadow] placeholder:!font-normal placeholder:text-[#94a3b8] focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/10 [&:-webkit-autofill]:shadow-[inset_0_0_0px_1000px_white] [&:-webkit-autofill]:[-webkit-text-fill-color:#111827]",
           rightSlot ? "pr-12" : "",
@@ -437,12 +442,14 @@ export default function SignupForm({
   nextPath = "/owner",
   initialStart = null,
   priceGuideFixtureEnabled = false,
+  googleAccount,
 }: {
   supabaseReady: boolean;
   portoneReady: boolean;
   nextPath?: string;
   initialStart?: "email" | null;
   priceGuideFixtureEnabled?: boolean;
+  googleAccount?: GoogleSignupAccount;
 }) {
   const router = useRouter();
   const safeNextPath = getSafeNextPath(nextPath, "/owner");
@@ -456,7 +463,7 @@ export default function SignupForm({
   }
   const [signupNavigating, setSignupNavigating] = useState(false);
   const [authBoundaryStatus, setAuthBoundaryStatus] = useState<"checking" | "ready" | "error">("checking");
-  const [restoredDraft, setRestoredDraft] = useState(() => readVolatileSignupDraft(initialStart));
+  const [restoredDraft, setRestoredDraft] = useState(() => googleAccount ? null : readVolatileSignupDraft(initialStart));
   const restoredDraftRef = useRef(restoredDraft);
   const draftStartedAtRef = useRef(restoredDraft?.savedAt ?? Date.now());
   const [step, setStep] = useState<Step>(
@@ -486,7 +493,9 @@ export default function SignupForm({
   const [shopDetailAddress, setShopDetailAddress] = useState(restoredDraft?.shopDetailAddress ?? "");
   const [shopPostalCode, setShopPostalCode] = useState(restoredDraft?.shopPostalCode ?? "");
   const [addressSheetOpen, setAddressSheetOpen] = useState(false);
-  const [fields, setFields] = useState<SignupFields>(() => ({ ...createInitialSignupFields(), ...restoredDraft?.fields }));
+  const [fields, setFields] = useState<SignupFields>(() => ({
+    ...createInitialSignupFields(), ...restoredDraft?.fields, ...(googleAccount ? { email: googleAccount.email } : {}),
+  }));
   const identityRevisionRef = useRef(0);
   const emailRevisionRef = useRef(0);
   const providerAttemptRef = useRef<AbortController | null>(null);
@@ -497,6 +506,7 @@ export default function SignupForm({
     setLoading(false);
   };
   const verificationTokenRevisionRef = useRef<number | null>(null);
+  const googleEmail = googleAccount?.email;
 
   const resetSignup = useCallback(() => {
     signupFlowRef.current?.abort();
@@ -514,7 +524,7 @@ export default function SignupForm({
     providerAttemptRef.current = null;
     identityRevisionRef.current += 1;
     verificationTokenRevisionRef.current = null;
-    setFields(createInitialSignupFields());
+    setFields({ ...createInitialSignupFields(), email: googleEmail ?? "" });
     setSignupRequestId(crypto.randomUUID());
     setCheckedEmail(null);
     setCheckingEmail(false);
@@ -531,22 +541,24 @@ export default function SignupForm({
     setShowPasswordConfirm(false);
     setPriceGuideFixtureRows(null);
     setAgreements({ ...initialAgreements });
-    setStartTarget(null);
+    setStartTarget(googleEmail ? "email" : null);
     setMessage(null);
-    setStep("entry");
-  }, []);
+    setStep(googleEmail ? "identity" : "entry");
+  }, [googleEmail]);
 
   useEffect(() => {
-    const onAuthBoundary = (event?: string, session?: unknown) => {
+    const onAuthBoundary = (event: string, session: Session | null) => {
+      if (googleAccount && matchesGoogleSignupAccount(session?.user, googleAccount)) return;
       if ((event === "SIGNED_IN" || event === "INITIAL_SESSION") && completingSessionTokenRef.current &&
         typeof session === "object" && session !== null && "access_token" in session &&
         session.access_token === completingSessionTokenRef.current) return;
       resetSignup();
+      if (googleAccount) setAuthBoundaryStatus("error");
     };
     draftBoundaryListeners.add(onAuthBoundary);
     observeSignupAuthBoundary(supabase);
     return () => { draftBoundaryListeners.delete(onAuthBoundary); };
-  }, [resetSignup, supabase]);
+  }, [googleAccount, resetSignup, supabase]);
 
   useEffect(() => {
     const expiresAt = draftStartedAtRef.current + VOLATILE_SIGNUP_DRAFT_TTL_MS;
@@ -574,7 +586,7 @@ export default function SignupForm({
 
   useEffect(() => {
     if (signupNavigating || completingSessionTokenRef.current) { clearVolatileSignupDraft(); return; }
-    if (initialStart !== "email") return;
+    if (initialStart !== "email" || googleAccount) return;
     if (step === "entry") {
       clearVolatileSignupDraft();
       return;
@@ -597,6 +609,7 @@ export default function SignupForm({
     });
   }, [
     signupNavigating,
+    googleAccount,
     agreements,
     checkedEmail,
     fields,
@@ -623,6 +636,18 @@ export default function SignupForm({
         if (!active) return;
         if (result.error || !result.data || !("session" in result.data)) {
           throw new Error("SESSION_CHECK_FAILED");
+        }
+        if (googleAccount) {
+          const session = result.data.session;
+          if (!session || !matchesGoogleSignupAccount(session.user, googleAccount)) throw new Error("SESSION_CHECK_FAILED");
+          const shopId = await readSocialLoginShopId(session, true);
+          if (!active) return;
+          if (shopId) {
+            router.replace(safeNextPath as never);
+            return;
+          }
+          setAuthBoundaryStatus("ready");
+          return;
         }
         // Only an explicitly successful anonymous result can reveal retained inputs.
         if (result.data.session === null) {
@@ -651,10 +676,15 @@ export default function SignupForm({
     return () => {
       active = false;
     };
-  }, [initialStart, router, safeNextPath, supabase, supabaseReady, resetSignup, sessionCheckAttempt]);
+  }, [googleAccount, initialStart, router, safeNextPath, supabase, supabaseReady, resetSignup, sessionCheckAttempt]);
 
   useEffect(() => {
     if (initialStart !== "email") return;
+    if (googleAccount) {
+      setStep("identity");
+      setStartTarget("email");
+      return;
+    }
     if (!restoredDraftRef.current) {
       setStep(priceGuideFixtureEnabled ? "price-guide" : "identity");
     }
@@ -679,7 +709,7 @@ export default function SignupForm({
     }
 
     setStartTarget("email");
-  }, [initialStart, priceGuideFixtureEnabled]);
+  }, [googleAccount, initialStart, priceGuideFixtureEnabled]);
 
   const updateField = (key: keyof typeof fields, value: string) => {
     const normalizedValue =
@@ -732,7 +762,7 @@ export default function SignupForm({
       return;
     }
 
-    const agreementReceiptStored = writeSignupAgreementReceipt(agreements);
+    const agreementReceiptStored = googleAccount || writeSignupAgreementReceipt(agreements);
     if (!agreementReceiptStored) {
       setMessage("브라우저에서 약관 동의 상태를 저장하지 못했습니다. 현재 탭의 저장소 사용을 허용한 뒤 다시 시도해 주세요.");
       return;
@@ -754,15 +784,21 @@ export default function SignupForm({
     const identityError = getRepresentativeIdentityError();
     if (identityError) return identityError;
     if (!isValidOwnerEmail(normalizeOwnerEmail(fields.email))) return "이메일 형식을 확인해 주세요.";
-    if (!isValidOwnerPassword(fields.password)) return ownerPasswordRuleMessage;
-    if (fields.password !== fields.passwordConfirm) return "비밀번호 확인이 일치하지 않습니다.";
+    if (!googleAccount && !isValidOwnerPassword(fields.password)) return ownerPasswordRuleMessage;
+    if (!googleAccount && fields.password !== fields.passwordConfirm) return "비밀번호 확인이 일치하지 않습니다.";
     return null;
   };
 
   const moveToProfileStep = async () => {
     if (signupFlowRef.current || loading || checkingEmail) return;
+    if (googleAccount && !requiredAgreed) { setStartTarget("email"); return; }
     const error = getRepresentativeAccountError();
     if (error) { setMessage(error); return; }
+    if (googleAccount) {
+      setMessage(null);
+      setStep("profile");
+      return;
+    }
     const flow = new AbortController();
     signupFlowRef.current = flow;
     setSignupPhase("checking");
@@ -851,7 +887,7 @@ export default function SignupForm({
     setSignupPhase("checking");
     setMessage(null);
     try {
-      if (checkedEmail !== email && !(await checkEmailAvailability(email, flow.signal))) {
+      if (!googleAccount && checkedEmail !== email && !(await checkEmailAvailability(email, flow.signal))) {
         if (!flow.signal.aborted) setStep("identity");
         return;
       }
@@ -1109,11 +1145,11 @@ export default function SignupForm({
       setMessage("이메일 형식을 확인해 주세요.");
       return;
     }
-    if (!isValidOwnerPassword(fields.password)) {
+    if (!googleAccount && !isValidOwnerPassword(fields.password)) {
       setMessage(ownerPasswordRuleMessage);
       return;
     }
-    if (fields.password !== fields.passwordConfirm) {
+    if (!googleAccount && fields.password !== fields.passwordConfirm) {
       setMessage("비밀번호 확인이 일치하지 않아요.");
       return;
     }
@@ -1149,15 +1185,19 @@ export default function SignupForm({
     setMessage(null);
 
     try {
+      const googleSession = googleAccount ? (await supabase?.auth.getSession())?.data.session : null;
+      if (googleAccount && (!googleSession || !matchesGoogleSignupAccount(googleSession.user, googleAccount))) {
+        setMessage("구글 계정으로 다시 로그인한 뒤 가입을 이어가 주세요.");
+        return;
+      }
       const response = await waitForIdentityOperation(fetch("/api/auth/signup", {
         signal,
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(googleSession ? { Authorization: `Bearer ${googleSession.access_token}` } : {}) },
         body: JSON.stringify({
           signupRequestId,
           email,
-          password: fields.password,
-          passwordConfirm: fields.passwordConfirm,
+          ...(googleSession ? { signupWith: "google" } : { password: fields.password, passwordConfirm: fields.passwordConfirm }),
           name: fields.name.trim(),
           birthDate: fields.birthDate,
           phoneNumber: fields.phoneNumber,
@@ -1218,8 +1258,11 @@ export default function SignupForm({
       clearVolatileSignupDraft();
       clearSignupAgreementReceipt();
       const resolvedNextPath = resolveAtomicSignupNextPath(result, safeNextPath);
-      const accessToken = result.session?.accessToken;
-      const refreshToken = result.session?.refreshToken;
+      const currentGoogleSession = googleSession ? (await supabase?.auth.getSession())?.data.session : null;
+      const completedGoogleSession = googleAccount && matchesGoogleSignupAccount(currentGoogleSession?.user, googleAccount)
+        ? currentGoogleSession : null;
+      const accessToken = completedGoogleSession?.access_token ?? result.session?.accessToken;
+      const refreshToken = completedGoogleSession?.refresh_token ?? result.session?.refreshToken;
       if (accessToken && refreshToken) {
         if (!supabase) {
           resetSignup();
@@ -1231,13 +1274,15 @@ export default function SignupForm({
 
         completingSessionTokenRef.current = accessToken;
         let sessionFailed = false;
-        try {
-          const sessionResult = await waitForIdentityOperation<{ error: unknown }>(supabase.auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken,
-          }), signal, 15_000);
-          sessionFailed = Boolean(sessionResult.error);
-        } catch { sessionFailed = true; }
+        if (!completedGoogleSession) {
+          try {
+            const sessionResult = await waitForIdentityOperation<{ error: unknown }>(supabase.auth.setSession({
+              access_token: accessToken,
+              refresh_token: refreshToken,
+            }), signal, 15_000);
+            sessionFailed = Boolean(sessionResult.error);
+          } catch { sessionFailed = true; }
+        }
 
         if (signal.aborted) return;
         if (sessionFailed) {
@@ -1302,6 +1347,13 @@ export default function SignupForm({
                   setMessage(null);
                   if (signupFlowRef.current) return;
                   if (step === "profile") { returnToRepresentativeStep(); return; }
+                  if (googleAccount && supabase) {
+                    void supabase.auth.signOut({ scope: "local" }).then(({ error }) => {
+                      if (error) setMessage("로그인 화면으로 이동하지 못했습니다. 다시 시도해 주세요.");
+                      else window.location.replace(`/login?${new URLSearchParams({ next: safeNextPath })}`);
+                    }).catch(() => setMessage("로그인 화면으로 이동하지 못했습니다. 다시 시도해 주세요."));
+                    return;
+                  }
                   resetSignup();
                   setStep("entry");
                 }}
@@ -1380,17 +1432,19 @@ export default function SignupForm({
             </div>
             <div className="mt-4">
             <AuthSectionBlock>
-                <AuthField label="이메일">
+                <AuthField label={googleAccount ? "구글 이메일" : "이메일"}>
                   <AuthInput
                     type="email"
                     autoComplete="email"
                     inputMode="email"
                     value={fields.email}
+                    readOnly={Boolean(googleAccount)}
                     onChange={(value) => updateField("email", value)}
                     placeholder="example@petmanager.co.kr"
                   />
                 </AuthField>
 
+                {!googleAccount ? <>
                 <AuthField label="비밀번호">
                   <AuthInput
                     type={showPassword ? "text" : "password"}
@@ -1428,6 +1482,7 @@ export default function SignupForm({
                     }
                   />
                 </AuthField>
+                </> : null}
             </AuthSectionBlock>
 
             </div>
